@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#ffffff">
+  <title>Planner de Prioridades</title>
+  <style>
+    :root{--gap:12px}
+    *{box-sizing:border-box}
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;margin:16px;max-width:900px}
+    header{display:flex;gap:8px;justify-content:space-between;align-items:center;margin-bottom:12px}
+    h1{font-size:20px;margin:0}
+    input,button{font-size:16px}
+    button{padding:6px 10px;border:1px solid #ddd;border-radius:10px;background:#fff;cursor:pointer}
+    button:hover{background:#f3f3f3}
+    table{width:100%;border-collapse:collapse;margin-top:12px}
+    th,td{border-bottom:1px solid #eee;padding:8px;text-align:left;vertical-align:middle}
+    tr:hover{background:#fafafa}
+    th:nth-child(1), td:nth-child(1){width:64px}
+    th:nth-child(3), td:nth-child(3){width:120px}
+    th:nth-child(4), td:nth-child(4){width:100px}
+    th:nth-child(5), td:nth-child(5){width:100px}
+    .rowbtn{display:flex;gap:6px;justify-content:flex-end}
+    .small{opacity:.7;font-size:12px;display:block;margin-top:4px}
+    .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .footer{margin-top:16px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center}
+    .totals{font-size:14px;opacity:.8}
+  </style>
+</head>
+<body>
+<header>
+  <h1>Planner de Prioridades</h1>
+  <div class="toolbar">
+    <button id="add">+ Agregar tarea</button>
+    <button id="reset">Restablecer</button>
+  </div>
+</header>
+
+<label>Total (min): <input id="total" type="number" min="1" step="1" value="240" style="width:100px"></label>
+<span class="small">Los datos se guardan automáticamente en tu dispositivo.</span>
+
+<table id="tbl">
+  <thead>
+    <tr>
+      <th>Nivel</th><th>Tarea</th><th>Ponderado</th><th>%</th><th>Min</th><th></th>
+    </tr>
+  </thead>
+  <tbody></tbody>
+</table>
+
+<div class="footer">
+  <div class="totals" id="totals"></div>
+  <button id="export">Exportar JSON</button>
+  <input type="file" id="import" accept="application/json" style="display:none"/>
+  <button id="importBtn">Importar JSON</button>
+</div>
+
+<script>
+const KEY = 'priority_planner_state_v1';
+const DEFAULT_STATE = {
+  total: 240,
+  tasks: [
+    {name:'Buscar Trabajo', weight:8},
+    {name:'Automatizar Apuestas', weight:4},
+    {name:'Aprender Inglés', weight:2},
+    {name:'Gestión de Proyectos (PMI)', weight:1},
+  ]
+};
+
+let state = JSON.parse(localStorage.getItem(KEY)) || DEFAULT_STATE;
+
+const $total = document.getElementById('total');
+const $tbody = document.querySelector('#tbl tbody');
+const $add = document.getElementById('add');
+const $reset = document.getElementById('reset');
+const $totals = document.getElementById('totals');
+const $export = document.getElementById('export');
+const $import = document.getElementById('import');
+const $importBtn = document.getElementById('importBtn');
+
+function save(){ localStorage.setItem(KEY, JSON.stringify(state)); }
+function totalWeight(){ return state.tasks.reduce((a,t)=>a+(+t.weight||0),0) || 1; }
+
+function render(){
+  $total.value = state.total;
+  $tbody.innerHTML = '';
+  const tw = totalWeight();
+  let sumMins = 0;
+  state.tasks.forEach((t, i) => {
+    const pct = tw ? ((+t.weight||0)/tw) : 0;
+    // Última fila ajusta minutos para que la suma = total
+    let mins = Math.floor(state.total * pct);
+    if(i === state.tasks.length - 1){
+      mins = state.total - sumMins; // ajusta residuo
+    }
+    sumMins += mins;
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${i+1}</td>
+      <td><input value="${t.name.replace(/"/g,'&quot;')}" /></td>
+      <td><input type="number" min="0" step="1" value="${t.weight}"/></td>
+      <td>${(pct*100).toFixed(2)}%</td>
+      <td>${mins}</td>
+      <td class="rowbtn">
+        <button data-act="up" title="Subir">↑</button>
+        <button data-act="down" title="Bajar">↓</button>
+        <button data-act="del" title="Eliminar">🗑</button>
+      </td>`;
+    const [nameInput, weightInput] = tr.querySelectorAll('input');
+    nameInput.oninput = e => { t.name = e.target.value; save(); };
+    weightInput.oninput = e => { t.weight = +e.target.value; save(); render(); };
+    tr.querySelector('[data-act="up"]').onclick   = () => { if(i>0){ [state.tasks[i-1],state.tasks[i]]=[state.tasks[i],state.tasks[i-1]]; save(); render(); } };
+    tr.querySelector('[data-act="down"]').onclick = () => { if(i<state.tasks.length-1){ [state.tasks[i+1],state.tasks[i]]=[state.tasks[i],state.tasks[i+1]]; save(); render(); } };
+    tr.querySelector('[data-act="del"]').onclick  = () => { state.tasks.splice(i,1); save(); render(); };
+    $tbody.appendChild(tr);
+  });
+  $totals.textContent = `Suma ponderados: ${tw} · Total minutos repartidos: ${sumMins}`;
+}
+
+$total.oninput = e => { state.total = +e.target.value || 0; save(); render(); };
+$add.onclick = () => { state.tasks.push({name:'Nueva tarea', weight:1}); save(); render(); };
+$reset.onclick = () => { if(confirm('¿Restablecer a valores por defecto?')){ state = JSON.parse(JSON.stringify(DEFAULT_STATE)); save(); render(); } };
+
+$export.onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'prioridades.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+$importBtn.onclick = () => $import.click();
+$import.onchange = (e) => {
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      const obj = JSON.parse(reader.result);
+      if(typeof obj.total === 'number' && Array.isArray(obj.tasks)){
+        state = obj; save(); render();
+      } else {
+        alert('Archivo inválido');
+      }
+    }catch(err){ alert('JSON inválido'); }
+  };
+  reader.readAsText(file);
+};
+
+render();
+
+// PWA
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js'));
+}
+</script>
+</body>
+</html>
